@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Terminal — NSE Intraday Desk</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">◆</span>
+      <span class="brand-name">TERMINAL</span>
+      <span class="brand-sub">NSE Intraday Desk</span>
+    </div>
+    <div class="session-info">
+      <span id="clock">--:--:--</span>
+      <span class="dot" id="market-dot"></span>
+      <span id="market-state">checking market…</span>
+      <span class="dot" id="live-dot"></span>
+      <span id="live-state">connecting…</span>
+    </div>
+  </header>
+
+  <div class="ticker-tape" id="ticker-tape" aria-label="live watchlist ticker">
+    <div class="ticker-track" id="ticker-track">Loading watchlist…</div>
+  </div>
+
+  <div class="disclaimer">
+    Paper-trading &amp; educational tool. Prices via public delayed data (~15 min lag). Not investment advice. No real orders are ever placed.
+  </div>
+
+  <nav class="tabs">
+    <button class="tab-btn active" data-tab="dashboard">01 — Dashboard</button>
+    <button class="tab-btn" data-tab="screener">02 — Screener</button>
+    <button class="tab-btn" data-tab="simulator">03 — Simulator</button>
+  </nav>
+
+  <main>
+    <!-- DASHBOARD -->
+    <section id="tab-dashboard" class="tab-panel active">
+      <div class="panel-grid">
+        <div class="card watchlist-card">
+          <div class="card-head">
+            <h2>Watchlist <span class="muted">— Nifty 50</span></h2>
+            <button id="refresh-watchlist" class="btn-ghost">↻ Refresh</button>
+          </div>
+          <div class="table-scroll">
+            <table id="watchlist-table">
+              <thead>
+                <tr>
+                  <th>Symbol</th><th>LTP</th><th>Chg%</th><th>VWAP</th>
+                  <th>RSI14</th><th>RVOL</th><th>Volume</th><th>Signal</th>
+                </tr>
+              </thead>
+              <tbody><tr><td colspan="8" class="loading-row">Fetching quotes…</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card chart-card">
+          <div class="card-head">
+            <h2 id="chart-symbol-title">Select a stock</h2>
+            <div class="chart-toggle">
+              <button class="chip active" data-mode="intraday">Intraday</button>
+              <button class="chip" data-mode="daily">3M Daily</button>
+            </div>
+          </div>
+          <canvas id="price-chart" height="220"></canvas>
+          <div class="stat-row" id="chart-stats"></div>
+
+          <div class="trade-plan" id="trade-plan">
+            <div class="trade-plan-head">
+              <span id="plan-badge" class="signal-badge wait">WAIT</span>
+              <span class="muted">rule-based suggestion — not a guarantee</span>
+            </div>
+            <div class="trade-plan-grid" id="plan-grid"></div>
+            <ul class="plan-reasons" id="plan-reasons"></ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCREENER -->
+    <section id="tab-screener" class="tab-panel">
+      <div class="card">
+        <div class="card-head">
+          <h2>Signal Screener <span class="muted">— rule-based, fully transparent</span></h2>
+          <button id="run-screener" class="btn-ghost">↻ Re-scan Nifty 50</button>
+        </div>
+        <p class="hint">Flags are descriptive technical patterns (gap, RSI extremes, relative volume, VWAP position) — not predictions. Higher score = more flags triggered simultaneously.</p>
+        <div class="table-scroll">
+          <table id="screener-table">
+            <thead><tr><th>Symbol</th><th>LTP</th><th>Chg%</th><th>Score</th><th>Flags</th></tr></thead>
+            <tbody><tr><td colspan="5" class="loading-row">Scanning…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- SIMULATOR -->
+    <section id="tab-simulator" class="tab-panel">
+      <div class="panel-grid">
+        <div class="card">
+          <div class="card-head">
+            <h2>Paper Portfolio</h2>
+            <button id="reset-sim" class="btn-ghost danger">Reset (₹1,000)</button>
+          </div>
+          <div class="pnl-strip">
+            <div class="pnl-box"><span class="label">Cash</span><span class="value" id="sim-cash">₹0</span></div>
+            <div class="pnl-box"><span class="label">Unrealized P&amp;L</span><span class="value" id="sim-unrealized">₹0</span></div>
+            <div class="pnl-box"><span class="label">Realized P&amp;L</span><span class="value" id="sim-realized">₹0</span></div>
+            <div class="pnl-box highlight"><span class="label">Net Worth</span><span class="value" id="sim-networth">₹0</span></div>
+          </div>
+          <div class="table-scroll">
+            <table id="holdings-table">
+              <thead><tr><th>Symbol</th><th>Qty</th><th>Avg Price</th><th>LTP</th><th>Unrealized</th><th></th></tr></thead>
+              <tbody><tr><td colspan="6" class="loading-row">No holdings yet.</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>Place Paper Trade</h2></div>
+          <form id="trade-form" class="trade-form">
+            <label>Symbol
+              <select id="trade-symbol"></select>
+            </label>
+            <label>Quantity
+              <input type="number" id="trade-qty" min="1" value="1" required />
+            </label>
+            <label>Price (₹)
+              <input type="number" id="trade-price" min="0.05" step="0.05" required />
+            </label>
+            <div class="trade-actions">
+              <button type="button" id="buy-btn" class="btn-buy">Buy</button>
+              <button type="button" id="sell-btn" class="btn-sell">Sell</button>
+            </div>
+            <p class="form-msg" id="trade-msg"></p>
+          </form>
+
+          <h3 class="subhead">Trade History</h3>
+          <div class="table-scroll small">
+            <table id="trades-table">
+              <thead><tr><th>Time</th><th>Symbol</th><th>Side</th><th>Qty</th><th>Price</th><th>P&amp;L</th></tr></thead>
+              <tbody><tr><td colspan="6" class="loading-row">No trades yet.</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
