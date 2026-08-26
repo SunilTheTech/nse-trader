@@ -70,7 +70,7 @@ body {
   font-family: var(--font-mono);
   font-size: 13px;
   line-height: 34px;
-  animation: ticker-scroll 60s linear infinite;
+  animation: ticker-scroll 110s linear infinite;
 }
 .ticker-track span.up { color: var(--gain); }
 .ticker-track span.down { color: var(--loss); }
@@ -331,3 +331,17 @@ tbody tr.selected-row { background: rgba(232, 163, 61, 0.08); border-left: 2px s
 /* live pulse dot reuse */
 #live-dot.connected { background: var(--gain); box-shadow: 0 0 8px var(--gain); }
 #live-dot.disconnected { background: var(--loss); }
+
+/* ---------- Performance tab ---------- */
+.outcome-badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 20px;
+  letter-spacing: 0.03em;
+}
+.outcome-badge.win { background: rgba(36, 214, 144, 0.15); color: var(--gain); border: 1px solid var(--gain); }
+.outcome-badge.loss { background: rgba(255, 93, 93, 0.15); color: var(--loss); border: 1px solid var(--loss); }
+.outcome-badge.eod_flat { background: var(--surface-raised); color: var(--text-muted); border: 1px solid var(--border); }
+.outcome-badge.open { background: rgba(232, 163, 61, 0.12); color: var(--accent); border: 1px solid var(--accent); }

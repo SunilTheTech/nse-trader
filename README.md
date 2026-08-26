@@ -16,6 +16,13 @@ month. This tool does not promise or predict profits. It gives you:
 - Rule-based entry/exit signal suggestions (BUY/SELL/WAIT) for every stock,
   each with an entry price, a stop-loss, a target, and the plain-English
   reasons behind it — see `backend/signals.py`, nothing hidden
+- A **Performance dashboard** that answers "how accurate was this, really?" —
+  a backtest replays the exact same signal rules over ~1 month of historical
+  5-minute bars, scores every signal WIN/LOSS against whether price hit the
+  target before the stop-loss, and ranks stocks by realized win rate and
+  average R-multiple. Live signals get tracked and scored the same way as
+  they resolve. See "Performance" tab and `backend/backtest.py` /
+  `backend/signal_tracker.py`.
 - A screener that flags well-known technical patterns (gap-ups, RSI extremes,
   relative volume spikes, VWAP position) — these are transparent rules you
   can read in `backend/screener.py`, not a magic model
@@ -32,6 +39,33 @@ returns WAIT. Every BUY/SELL always comes with a stop-loss (based on ATR14,
 bounded between 0.3%–1.5% of price) and a target set at a fixed 1.5:1
 reward-to-risk. **This is a disclosed rule, not a forecast** — it will be
 wrong plenty of times, which is exactly why the stop-loss is never optional.
+
+### How the Performance dashboard works — and its honest limits
+
+Click "Run Backtest" and the engine fetches ~1 month of 5-minute bars for
+every Nifty 50 stock, then replays the *exact same* `evaluate_signal_core()`
+function used live, bar by bar, day by day (indicators reset each session,
+matching real intraday behavior). Every time the rules produce a fresh
+BUY/SELL, it's logged, then resolved by walking forward through the rest of
+that day's bars: target hit first → WIN, stop-loss hit first → LOSS, neither
+hit by day's end → EOD_FLAT (excluded from win-rate, shown separately). Live
+signals get logged and resolved the same way as real bars come in.
+
+**Be skeptical of this number, not reassured by it:**
+- No brokerage, STT, or slippage costs are modeled — real trading always
+  does worse than a costless backtest.
+- ~1 month of 5-minute bars is a small sample. A stock needs at least 5
+  resolved signals before it's shown in "Top Performing Stocks" — even then,
+  5-20 trades tells you very little about what happens over the next 100.
+- On any single bar where a stop and target could both technically have been
+  hit, the backtest conservatively assumes the stop hit first (real
+  intrabar order is unknowable from OHLC data alone) — if anything this
+  makes the backtest slightly pessimistic, not optimistic, which is the
+  right side to err on.
+- **Past accuracy — backtested or live — is not a promise of future
+  accuracy.** Markets change regimes; a rule that worked last month can stop
+  working with no warning. Use this as a sanity check on the logic, not as a
+  green light to increase position size.
 
 Use it to learn and to backtest your own judgment, not as a guarantee of any
 outcome. Real intraday trading carries real risk of loss — SEBI's own studies

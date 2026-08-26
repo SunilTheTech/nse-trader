@@ -12,6 +12,8 @@ import indicators
 import screener
 import simulator
 import signals as signal_engine
+import signal_tracker
+import backtest as backtest_engine
 
 app = FastAPI(title="NSE Intraday Dashboard & Paper Simulator")
 
@@ -111,6 +113,43 @@ def api_screener(symbols: str | None = None):
     return {"results": screener.run_screener(sym_list)}
 
 
+# ---------- Performance / accuracy tracking ----------
+# Everything here reflects the exact same rules as the live BUY/SELL/WAIT
+# signal (signals.evaluate_signal_core) - a backtest replays them against
+# recent historical bars, and live tracking scores real-time signals as
+# they resolve. See signal_tracker.py and backtest.py for the disclosed
+# simplifying assumptions (no costs/slippage modeled, small sample sizes).
+
+class BacktestRequest(BaseModel):
+    symbols: list[str] | None = None
+
+
+@app.post("/api/performance/run-backtest")
+def api_run_backtest(req: BacktestRequest):
+    """
+    Replays the signal engine over ~1 month of 5-minute historical bars.
+    Can take a minute or two for the full Nifty 50 (one yfinance call per
+    symbol) - pass a smaller `symbols` list to test faster.
+    """
+    return backtest_engine.run_backtest(req.symbols)
+
+
+@app.get("/api/performance/summary")
+def api_performance_summary(source: str | None = None):
+    """source: 'backtest', 'live', or omit for combined."""
+    return signal_tracker.get_summary(source)
+
+
+@app.get("/api/performance/top-stocks")
+def api_performance_top_stocks(source: str | None = None, limit: int = 10):
+    return {"stocks": signal_tracker.get_top_stocks(source, limit)}
+
+
+@app.get("/api/performance/log")
+def api_performance_log(source: str | None = None, limit: int = 50):
+    return {"log": signal_tracker.get_recent_log(limit, source)}
+
+
 # ---------- Paper Trading Simulator ----------
 
 class TradeRequest(BaseModel):
@@ -184,6 +223,52 @@ def api_reset(req: ResetRequest):
 
 connected_clients: set[WebSocket] = set()
 BROADCAST_INTERVAL_SECONDS = 12
+_last_live_signal_state: dict[str, str] = {}
+
+
+def _log_new_live_signals(snapshot: list[dict]):
+    """Whenever a stock's signal transitions into a fresh BUY/SELL, log it
+    to the same track record the backtest writes to (source='live')."""
+    for row in snapshot:
+        sym = row.get("symbol")
+        sig = row.get("signal")
+        if not sym:
+            continue
+        prev = _last_live_signal_state.get(sym)
+        if sig in ("BUY", "SELL") and sig != prev:
+            signal_tracker.log_signal(
+                sym, sig, row["entry"], row["stopLoss"], row["target"],
+                signal_engine.REWARD_RISK_RATIO, "live",
+            )
+        _last_live_signal_state[sym] = sig
+
+
+def _resolve_live_signals():
+    """Check every still-open live signal against fresh bars since it fired."""
+    for s in signal_tracker.get_open_live_signals():
+        try:
+            intraday = data_fetch.get_intraday(s["symbol"])
+        except Exception:
+            continue
+        if intraday.empty:
+            continue
+        for ts, bar in intraday.iterrows():
+            try:
+                if ts.timestamp() <= s["fired_at"]:
+                    continue
+            except Exception:
+                continue
+            hi, lo = float(bar["High"]), float(bar["Low"])
+            if s["side"] == "BUY":
+                stop_hit, target_hit = lo <= s["stop_loss"], hi >= s["target"]
+            else:
+                stop_hit, target_hit = hi >= s["stop_loss"], lo <= s["target"]
+            if stop_hit:
+                signal_tracker.resolve_signal(s["id"], "LOSS", s["stop_loss"], -1.0)
+                break
+            if target_hit:
+                signal_tracker.resolve_signal(s["id"], "WIN", s["target"], s["reward_risk_ratio"])
+                break
 
 
 async def _build_snapshot(symbols: list[str]) -> list[dict]:
@@ -196,6 +281,9 @@ async def broadcast_loop():
         try:
             if connected_clients:
                 snapshot = await _build_snapshot(data_fetch.get_universe())
+                loop = asyncio.get_event_loop()
+                await loop.run_in_executor(None, _log_new_live_signals, snapshot)
+                await loop.run_in_executor(None, _resolve_live_signals)
                 message = json.dumps({"type": "watchlist", "stocks": snapshot})
                 dead = []
                 for ws in list(connected_clients):

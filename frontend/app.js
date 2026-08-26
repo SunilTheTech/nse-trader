@@ -40,6 +40,7 @@ document.querySelectorAll(".tab-btn").forEach(btn => {
     document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
     if (btn.dataset.tab === "screener") loadScreener();
     if (btn.dataset.tab === "simulator") loadSimulator();
+    if (btn.dataset.tab === "performance") loadPerformance();
   });
 });
 
@@ -374,6 +375,75 @@ document.getElementById("reset-sim").addEventListener("click", async () => {
     body: JSON.stringify({ startingCash: 1000 }),
   });
   await loadSimulator();
+});
+
+// ---------- Performance / accuracy tracking ----------
+async function loadPerformance() {
+  const [summaryRes, topRes, logRes] = await Promise.all([
+    fetch(`${API}/performance/summary?source=backtest`),
+    fetch(`${API}/performance/top-stocks?source=backtest&limit=10`),
+    fetch(`${API}/performance/log?source=backtest&limit=30`),
+  ]);
+  const summary = await summaryRes.json();
+  const top = await topRes.json();
+  const log = await logRes.json();
+
+  document.getElementById("perf-total").textContent = summary.totalResolved ?? "—";
+  document.getElementById("perf-winrate").textContent = summary.winRatePct != null ? `${summary.winRatePct}%` : "—";
+  document.getElementById("perf-wl").textContent = summary.totalResolved
+    ? `${summary.wins} / ${summary.losses}` : "—";
+  document.getElementById("perf-avgr").textContent = summary.avgRMultiple != null ? `${summary.avgRMultiple}R` : "—";
+
+  const topBody = document.querySelector("#top-stocks-table tbody");
+  topBody.innerHTML = top.stocks.length ? top.stocks.map(s => `
+    <tr>
+      <td>${s.symbol}</td>
+      <td>${s.totalSignals}</td>
+      <td class="${s.winRatePct >= 50 ? 'up' : 'down'}">${s.winRatePct}%</td>
+      <td class="${s.avgRMultiple >= 0 ? 'up' : 'down'}">${s.avgRMultiple}R</td>
+    </tr>
+  `).join("") : `<tr><td colspan="4" class="loading-row">No stock has 5+ resolved signals yet — run a backtest first.</td></tr>`;
+
+  const logBody = document.querySelector("#perf-log-table tbody");
+  logBody.innerHTML = log.log.length ? log.log.map(l => {
+    const outcome = l.outcome || "OPEN";
+    return `
+      <tr>
+        <td>${new Date(l.fired_at * 1000).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" })}</td>
+        <td>${l.symbol}</td>
+        <td class="${l.side === 'BUY' ? 'up' : 'down'}">${l.side}</td>
+        <td>₹${l.entry.toFixed(2)}</td>
+        <td><span class="outcome-badge ${outcome.toLowerCase()}">${outcome}</span></td>
+        <td class="${(l.r_multiple ?? 0) >= 0 ? 'up' : 'down'}">${l.r_multiple != null ? l.r_multiple + 'R' : '—'}</td>
+      </tr>
+    `;
+  }).join("") : `<tr><td colspan="6" class="loading-row">No signals logged yet.</td></tr>`;
+}
+
+document.getElementById("run-backtest-btn").addEventListener("click", async () => {
+  const btn = document.getElementById("run-backtest-btn");
+  const msg = document.getElementById("backtest-msg");
+  btn.disabled = true;
+  btn.textContent = "Running… (can take a minute or two)";
+  msg.className = "form-msg";
+  msg.textContent = "Fetching ~1 month of 5-minute bars for each Nifty 50 stock and replaying signal rules…";
+  try {
+    const res = await fetch(`${API}/performance/run-backtest`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ symbols: null }),
+    });
+    const data = await res.json();
+    msg.className = "form-msg success";
+    msg.textContent = `Backtest complete — ${data.totalSignalsLogged} signals logged across the universe.`;
+    await loadPerformance();
+  } catch (e) {
+    msg.className = "form-msg error";
+    msg.textContent = `Backtest failed: ${e.message}`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "▶ Run on Nifty 50";
+  }
 });
 
 // ---------- Init ----------

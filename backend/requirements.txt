@@ -1,6 +1,7 @@
 fastapi==0.115.0
-uvicorn==0.30.6
-yfinance==0.2.44
+uvicorn[standard]==0.30.6
+websockets>=12.0
+yfinance>=0.2.54
 pandas==2.2.2
 numpy==1.26.4
 python-multipart==0.0.9

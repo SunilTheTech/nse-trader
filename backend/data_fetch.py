@@ -55,19 +55,28 @@ def get_universe():
 def get_intraday(symbol: str) -> pd.DataFrame:
     """Today's 1-minute bars (best-effort; falls back to 5-day/5m if market closed)."""
     def _fetch():
-        t = yf.Ticker(to_ticker(symbol))
-        df = t.history(period="1d", interval="1m")
-        if df.empty:
-            df = t.history(period="5d", interval="5m")
-        return df
+        try:
+            t = yf.Ticker(to_ticker(symbol))
+            df = t.history(period="1d", interval="1m")
+            if df.empty:
+                df = t.history(period="5d", interval="5m")
+            return df
+        except Exception:
+            # yfinance occasionally raises instead of returning an empty frame
+            # (e.g. a transient Yahoo auth/network hiccup) - never let that
+            # crash an API request; treat it the same as "no data yet".
+            return pd.DataFrame()
 
     return _cached(f"intraday:{symbol}", _fetch)
 
 
 def get_daily_history(symbol: str, period="3mo") -> pd.DataFrame:
     def _fetch():
-        t = yf.Ticker(to_ticker(symbol))
-        return t.history(period=period, interval="1d")
+        try:
+            t = yf.Ticker(to_ticker(symbol))
+            return t.history(period=period, interval="1d")
+        except Exception:
+            return pd.DataFrame()
 
     return _cached(f"daily:{symbol}:{period}", _fetch)
 

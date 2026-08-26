@@ -1,0 +1,5 @@
+# Ignore standard Python virtual environments
+venv/
+.venv/
+env/
+.env/

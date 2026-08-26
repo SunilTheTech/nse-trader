@@ -38,6 +38,7 @@
     <button class="tab-btn active" data-tab="dashboard">01 — Dashboard</button>
     <button class="tab-btn" data-tab="screener">02 — Screener</button>
     <button class="tab-btn" data-tab="simulator">03 — Simulator</button>
+    <button class="tab-btn" data-tab="performance">04 — Performance</button>
   </nav>
 
   <main>
@@ -148,6 +149,56 @@
             <table id="trades-table">
               <thead><tr><th>Time</th><th>Symbol</th><th>Side</th><th>Qty</th><th>Price</th><th>P&amp;L</th></tr></thead>
               <tbody><tr><td colspan="6" class="loading-row">No trades yet.</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PERFORMANCE -->
+    <section id="tab-performance" class="tab-panel">
+      <div class="card perf-disclaimer">
+        <p class="hint" style="margin:0;">
+          <b>How to read this:</b> every number here comes from replaying the exact same BUY/SELL rules used live
+          (<span id="perf-source-label">backtest</span> mode) against historical 5-minute bars, then checking whether price hit the
+          target before the stop-loss. No brokerage, taxes, or slippage are modeled — real trading results will run worse than this.
+          Stocks need at least 5 resolved signals before they're ranked, since small samples are noise, not signal. Past accuracy is
+          not a promise of future accuracy.
+        </p>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Run Backtest <span class="muted">— replays signals over ~1 month of 5-min bars</span></h2>
+          <button id="run-backtest-btn" class="btn-ghost">▶ Run on Nifty 50</button>
+        </div>
+        <p class="form-msg" id="backtest-msg"></p>
+      </div>
+
+      <div class="pnl-strip" style="margin-top:20px;">
+        <div class="pnl-box"><span class="label">Resolved Signals</span><span class="value" id="perf-total">—</span></div>
+        <div class="pnl-box"><span class="label">Win Rate</span><span class="value" id="perf-winrate">—</span></div>
+        <div class="pnl-box"><span class="label">Wins / Losses</span><span class="value" id="perf-wl">—</span></div>
+        <div class="pnl-box highlight"><span class="label">Avg R Multiple</span><span class="value" id="perf-avgr">—</span></div>
+      </div>
+
+      <div class="panel-grid">
+        <div class="card">
+          <div class="card-head"><h2>Top Performing Stocks <span class="muted">— min 5 resolved signals</span></h2></div>
+          <div class="table-scroll">
+            <table id="top-stocks-table">
+              <thead><tr><th>Symbol</th><th>Signals</th><th>Win Rate</th><th>Avg R</th></tr></thead>
+              <tbody><tr><td colspan="4" class="loading-row">Run a backtest to populate this.</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h2>Recent Signal Log</h2></div>
+          <div class="table-scroll">
+            <table id="perf-log-table">
+              <thead><tr><th>Time</th><th>Symbol</th><th>Side</th><th>Entry</th><th>Outcome</th><th>R</th></tr></thead>
+              <tbody><tr><td colspan="6" class="loading-row">No signals logged yet.</td></tr></tbody>
             </table>
           </div>
         </div>

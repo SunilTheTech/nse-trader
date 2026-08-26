@@ -31,26 +31,16 @@ def _stop_distance(entry: float, atr14: float | None) -> float:
     return max(min_dist, min(dist, max_dist))
 
 
-def evaluate_signal(symbol: str) -> dict:
-    quote = get_quote(symbol)
-    if quote.get("error") or not quote.get("ltp"):
-        return {"symbol": symbol, "signal": "NO_DATA", "reason": "No live data available"}
-
-    intraday = get_intraday(symbol)
-    ind = compute_indicator_bundle(intraday, quote)
-    ltp = quote["ltp"]
-
-    ema9, ema21 = ind.get("ema9"), ind.get("ema21")
-    rsi14 = ind.get("rsi14")
-    vwap = ind.get("vwap")
-    rvol = ind.get("rvol") or 0
-    atr14 = ind.get("atr14")
-
+def evaluate_signal_core(ltp: float, ema9, ema21, rsi14, vwap, rvol, atr14) -> dict:
+    """
+    Pure decision logic - no network calls, no symbol lookup. Takes already
+    -computed indicator values and returns a signal dict. Used by both the
+    live evaluate_signal() below and the backtest engine, so the exact same
+    rules are what get tracked for accuracy - no drift between "what we show
+    live" and "what we backtested".
+    """
     if ema9 is None or ema21 is None or rsi14 is None or vwap is None:
-        return {
-            "symbol": symbol, "signal": "INSUFFICIENT_DATA", "ltp": ltp,
-            "reason": "Not enough intraday bars yet to compute indicators (early in session).",
-        }
+        return {"signal": "INSUFFICIENT_DATA", "ltp": ltp, "reasons": []}
 
     reasons = []
     bullish = 0
@@ -81,11 +71,12 @@ def evaluate_signal(symbol: str) -> dict:
     elif rsi14 < 30:
         reasons.append(f"RSI {rsi14} oversold — late to chase a short")
 
+    rvol = rvol or 0
     volume_confirmed = rvol >= 1.1
     if volume_confirmed:
-        reasons.append(f"Volume confirms move (RVOL {rvol}x average)")
+        reasons.append(f"Volume confirms move (RVOL {round(rvol, 2)}x average)")
     else:
-        reasons.append(f"Volume is light (RVOL {rvol}x average) — weaker conviction")
+        reasons.append(f"Volume is light (RVOL {round(rvol, 2)}x average) — weaker conviction")
 
     stop_dist = _stop_distance(ltp, atr14)
 
@@ -94,7 +85,7 @@ def evaluate_signal(symbol: str) -> dict:
         stop_loss = round(entry - stop_dist, 2)
         target = round(entry + stop_dist * REWARD_RISK_RATIO, 2)
         return {
-            "symbol": symbol, "signal": "BUY", "ltp": ltp,
+            "signal": "BUY", "ltp": ltp,
             "entry": entry, "stopLoss": stop_loss, "target": target,
             "riskPerShare": round(stop_dist, 2),
             "rewardRiskRatio": REWARD_RISK_RATIO,
@@ -105,7 +96,7 @@ def evaluate_signal(symbol: str) -> dict:
         stop_loss = round(entry + stop_dist, 2)
         target = round(entry - stop_dist * REWARD_RISK_RATIO, 2)
         return {
-            "symbol": symbol, "signal": "SELL", "ltp": ltp,
+            "signal": "SELL", "ltp": ltp,
             "entry": entry, "stopLoss": stop_loss, "target": target,
             "riskPerShare": round(stop_dist, 2),
             "rewardRiskRatio": REWARD_RISK_RATIO,
@@ -114,10 +105,28 @@ def evaluate_signal(symbol: str) -> dict:
         }
     else:
         return {
-            "symbol": symbol, "signal": "WAIT", "ltp": ltp,
+            "signal": "WAIT", "ltp": ltp,
             "reasons": reasons,
             "note": "Signals disagree or volume doesn't confirm - no clean setup right now.",
         }
+
+
+def evaluate_signal(symbol: str) -> dict:
+    quote = get_quote(symbol)
+    if quote.get("error") or not quote.get("ltp"):
+        return {"symbol": symbol, "signal": "NO_DATA", "reason": "No live data available"}
+
+    intraday = get_intraday(symbol)
+    ind = compute_indicator_bundle(intraday, quote)
+    ltp = quote["ltp"]
+
+    result = evaluate_signal_core(
+        ltp, ind.get("ema9"), ind.get("ema21"), ind.get("rsi14"),
+        ind.get("vwap"), ind.get("rvol"), ind.get("atr14"),
+    )
+    if result["signal"] == "INSUFFICIENT_DATA":
+        result["reason"] = "Not enough intraday bars yet to compute indicators (early in session)."
+    return {"symbol": symbol, **result}
 
 
 def evaluate_many(symbols: list[str]) -> list[dict]:
