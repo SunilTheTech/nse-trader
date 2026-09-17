@@ -31,7 +31,7 @@
   </div>
 
   <div class="disclaimer">
-    Paper-trading &amp; educational tool. Prices via public delayed data (~15 min lag). Not investment advice. No real orders are ever placed.
+    Paper-trading &amp; educational tool. Prices via public delayed data (~15 min lag). Not investment advice. No real orders are ever placed unless you explicitly approve them in the Live Trading tab.
   </div>
 
   <nav class="tabs">
@@ -39,6 +39,7 @@
     <button class="tab-btn" data-tab="screener">02 — Screener</button>
     <button class="tab-btn" data-tab="simulator">03 — Simulator</button>
     <button class="tab-btn" data-tab="performance">04 — Performance</button>
+    <button class="tab-btn live-tab-btn" data-tab="live">05 — Live Trading ⚠</button>
   </nav>
 
   <main>
@@ -77,10 +78,12 @@
           <div class="trade-plan" id="trade-plan">
             <div class="trade-plan-head">
               <span id="plan-badge" class="signal-badge wait">WAIT</span>
+              <span id="holding-badge" class="holding-badge">—</span>
               <span class="muted">rule-based suggestion — not a guarantee</span>
             </div>
             <div class="trade-plan-grid" id="plan-grid"></div>
             <ul class="plan-reasons" id="plan-reasons"></ul>
+            <div class="holding-reasons" id="holding-reasons"></div>
           </div>
         </div>
       </div>
@@ -160,16 +163,15 @@
       <div class="card perf-disclaimer">
         <p class="hint" style="margin:0;">
           <b>How to read this:</b> every number here comes from replaying the exact same BUY/SELL rules used live
-          (<span id="perf-source-label">backtest</span> mode) against historical 5-minute bars, then checking whether price hit the
-          target before the stop-loss. No brokerage, taxes, or slippage are modeled — real trading results will run worse than this.
-          Stocks need at least 5 resolved signals before they're ranked, since small samples are noise, not signal. Past accuracy is
-          not a promise of future accuracy.
+          against historical 5-minute bars, then checking whether price hit the target before the stop-loss.
+          No brokerage, taxes, or slippage are modeled — real trading results will run worse than this. Stocks
+          need at least 5 resolved signals before they're ranked. Past accuracy is not a promise of future accuracy.
         </p>
       </div>
 
       <div class="card">
         <div class="card-head">
-          <h2>Run Backtest <span class="muted">— replays signals over ~1 month of 5-min bars</span></h2>
+          <h2>Run Backtest <span class="muted">— replays signals over ~2 months of 5-min bars</span></h2>
           <button id="run-backtest-btn" class="btn-ghost">▶ Run on Nifty 50</button>
         </div>
         <p class="form-msg" id="backtest-msg"></p>
@@ -180,6 +182,26 @@
         <div class="pnl-box"><span class="label">Win Rate</span><span class="value" id="perf-winrate">—</span></div>
         <div class="pnl-box"><span class="label">Wins / Losses</span><span class="value" id="perf-wl">—</span></div>
         <div class="pnl-box highlight"><span class="label">Avg R Multiple</span><span class="value" id="perf-avgr">—</span></div>
+      </div>
+
+      <div class="card" id="learning-card">
+        <div class="card-head">
+          <h2>Adaptive Rule Weights <span class="muted">— not a black box, see below</span></h2>
+          <button id="retrain-btn" class="btn-ghost">↻ Retrain from Track Record</button>
+        </div>
+        <p class="hint">
+          Each rule component's weight reflects how often it's actually confirmed on winning signals in your own
+          history, versus the overall win rate. Weights start at 1.0 (no adjustment) and only move once there's
+          enough history — this is a simple statistical nudge, not a neural network, and you can inspect the raw
+          numbers here at any time.
+        </p>
+        <div id="learning-status" class="hint" style="margin-top:10px;"></div>
+        <div class="table-scroll" style="margin-top:10px;">
+          <table id="weights-table">
+            <thead><tr><th>Rule Component</th><th>Sample Size</th><th>Win Rate When Confirming</th><th>Learned Weight</th></tr></thead>
+            <tbody><tr><td colspan="4" class="loading-row">No weight data yet — run a backtest or approve/reject live trades to build history.</td></tr></tbody>
+          </table>
+        </div>
       </div>
 
       <div class="panel-grid">
@@ -199,6 +221,90 @@
             <table id="perf-log-table">
               <thead><tr><th>Time</th><th>Symbol</th><th>Side</th><th>Entry</th><th>Outcome</th><th>R</th></tr></thead>
               <tbody><tr><td colspan="6" class="loading-row">No signals logged yet.</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- LIVE TRADING (real money) -->
+    <section id="tab-live" class="tab-panel">
+      <div class="card live-warning-card">
+        <p style="margin:0;">
+          <b>⚠ This tab places real orders with real money through your Zerodha account.</b>
+          No order is ever sent automatically — every trade below requires you to click Approve after
+          reviewing it. Signals still come from the same rule-based engine as the rest of this app; nothing
+          about their reliability changes just because real money is now involved.
+        </p>
+      </div>
+
+      <div class="card" id="broker-connect-card">
+        <div class="card-head">
+          <h2>Broker Connection</h2>
+          <span id="broker-status-badge" class="signal-badge wait">CHECKING…</span>
+        </div>
+        <div id="broker-setup-form">
+          <p class="hint">
+            Get a free API key at <a href="https://developers.kite.trade" target="_blank" style="color:var(--accent);">developers.kite.trade</a>
+            (choose the free "Personal" plan — no monthly fee needed for order placement). Set your app's redirect URL to
+            <code>http://127.0.0.1:8000/api/broker/callback</code>. Credentials are stored only in a local file on this machine.
+          </p>
+          <div class="trade-form">
+            <label>API Key <input type="text" id="kite-api-key" autocomplete="off" /></label>
+            <label>API Secret <input type="password" id="kite-api-secret" autocomplete="off" /></label>
+            <div class="trade-actions">
+              <button type="button" id="save-credentials-btn" class="btn-buy">Save &amp; Get Login Link</button>
+            </div>
+          </div>
+          <p id="login-link-area" style="margin-top:10px;"></p>
+        </div>
+        <p class="form-msg" id="broker-msg"></p>
+      </div>
+
+      <div class="card" id="risk-settings-card">
+        <div class="card-head"><h2>Risk Limits <span class="muted">— enforced before every approval</span></h2></div>
+        <div class="trade-form">
+          <label>Max Capital / Trade (₹) <input type="number" id="max-capital-input" min="100" step="100" /></label>
+          <label>Daily Loss Limit (₹) <input type="number" id="daily-loss-input" min="50" step="50" /></label>
+          <div class="trade-actions">
+            <button type="button" id="save-risk-btn" class="btn-ghost">Save Limits</button>
+          </div>
+        </div>
+        <p class="form-msg" id="risk-msg"></p>
+        <div id="halted-banner" class="halted-banner" style="display:none;">
+          <span>🛑 Trading halted for today — daily loss limit reached.</span>
+          <button id="resume-trading-btn" class="btn-ghost danger">Resume Anyway</button>
+        </div>
+      </div>
+
+      <div class="panel-grid">
+        <div class="card">
+          <div class="card-head"><h2>Pending Approvals</h2></div>
+          <div class="table-scroll">
+            <table id="pending-table">
+              <thead><tr><th>Symbol</th><th>Side</th><th>Qty</th><th>Entry</th><th>Stop</th><th>Target</th><th>Est. Cost</th><th></th></tr></thead>
+              <tbody><tr><td colspan="8" class="loading-row">No pending signals. Connect your broker to start receiving them.</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Real Positions</h2>
+            <button id="panic-btn" class="btn-ghost danger">🛑 Square Off All</button>
+          </div>
+          <div class="table-scroll">
+            <table id="real-positions-table">
+              <thead><tr><th>Symbol</th><th>Qty</th><th>P&amp;L</th></tr></thead>
+              <tbody><tr><td colspan="3" class="loading-row">Connect your broker to see real positions.</td></tr></tbody>
+            </table>
+          </div>
+
+          <h3 class="subhead">Recent Live Orders</h3>
+          <div class="table-scroll small">
+            <table id="live-orders-table">
+              <thead><tr><th>Time</th><th>Symbol</th><th>Side</th><th>Qty</th><th>Broker Order ID</th><th>Status</th></tr></thead>
+              <tbody><tr><td colspan="6" class="loading-row">No live orders yet.</td></tr></tbody>
             </table>
           </div>
         </div>

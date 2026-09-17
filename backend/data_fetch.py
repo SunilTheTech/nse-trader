@@ -3,20 +3,14 @@ Data fetching layer for NSE stocks using yfinance.
 
 Notes / honest limitations:
 - yfinance gives free delayed data (typically 15 min behind live NSE feed).
-  This is fine for learning/screening/paper trading, NOT for real-time execution.
+  Fine for learning/screening/paper trading, NOT for real-time execution.
 - 1-minute intraday history is only available for the last ~7 days from yfinance.
-- For real intraday execution speed you'd eventually want a broker API
-  (Zerodha Kite Connect, Upstox, Angel One SmartAPI) which needs paid/verified
-  API keys - out of scope for this local tool, but the code is structured so
-  you could swap the fetch layer later without touching the rest of the app.
 """
 
 import yfinance as yf
 import pandas as pd
-from functools import lru_cache
 import time
 
-# Default universe: Nifty 50 (NSE symbols, yfinance needs the .NS suffix)
 NIFTY50 = [
     "RELIANCE", "TCS", "HDFCBANK", "ICICIBANK", "INFY", "HINDUNILVR",
     "ITC", "SBIN", "BHARTIARTL", "BAJFINANCE", "KOTAKBANK", "LT",
@@ -30,7 +24,7 @@ NIFTY50 = [
 ]
 
 _cache = {}
-_CACHE_TTL = 25  # seconds - avoid hammering yfinance on every UI refresh
+_CACHE_TTL = 25  # seconds
 
 
 def _cached(key, fn, ttl=_CACHE_TTL):
@@ -62,9 +56,6 @@ def get_intraday(symbol: str) -> pd.DataFrame:
                 df = t.history(period="5d", interval="5m")
             return df
         except Exception:
-            # yfinance occasionally raises instead of returning an empty frame
-            # (e.g. a transient Yahoo auth/network hiccup) - never let that
-            # crash an API request; treat it the same as "no data yet".
             return pd.DataFrame()
 
     return _cached(f"intraday:{symbol}", _fetch)

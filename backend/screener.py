@@ -1,9 +1,6 @@
 """
-Screener: rule-based flags for common intraday setups.
-
-These are transparent, well-known technical patterns - not a predictive
-model, and not a promise of profit. They just surface stocks worth a
-closer look based on rules you can see and change yourself.
+Screener: rule-based flags for common intraday setups. Transparent, well-
+known technical patterns - not a predictive model, not a profit promise.
 """
 
 from data_fetch import get_universe, get_quote, get_intraday
@@ -21,7 +18,6 @@ def evaluate_symbol(symbol: str) -> dict | None:
     flags = []
     score = 0
 
-    # Gap up / down vs previous close
     if quote["dayOpen"] and quote["prevClose"]:
         gap_pct = ((quote["dayOpen"] - quote["prevClose"]) / quote["prevClose"]) * 100
         if gap_pct >= 1.0:
@@ -31,7 +27,6 @@ def evaluate_symbol(symbol: str) -> dict | None:
             flags.append("Gap-down")
             score += 1
 
-    # Breakout above / breakdown below day's earlier range (proxy using VWAP + day high/low)
     if quote["ltp"] and quote["dayHigh"] and quote["ltp"] >= quote["dayHigh"] * 0.999:
         flags.append("Near day high")
         score += 1
@@ -39,7 +34,6 @@ def evaluate_symbol(symbol: str) -> dict | None:
         flags.append("Near day low")
         score += 1
 
-    # RSI momentum
     if ind["rsi14"] is not None:
         if ind["rsi14"] >= 65:
             flags.append("RSI overbought")
@@ -48,12 +42,10 @@ def evaluate_symbol(symbol: str) -> dict | None:
             flags.append("RSI oversold")
             score += 1
 
-    # Relative volume
     if ind["rvol"] is not None and ind["rvol"] >= 1.5:
         flags.append("High RVOL")
         score += 1
 
-    # Price vs VWAP
     if ind["vwap"] and quote["ltp"]:
         if quote["ltp"] > ind["vwap"]:
             flags.append("Above VWAP")
@@ -64,13 +56,8 @@ def evaluate_symbol(symbol: str) -> dict | None:
         return None
 
     return {
-        "symbol": symbol,
-        "ltp": quote["ltp"],
-        "changePct": quote["changePct"],
-        "flags": flags,
-        "score": score,
-        "rsi14": ind["rsi14"],
-        "rvol": ind["rvol"],
+        "symbol": symbol, "ltp": quote["ltp"], "changePct": quote["changePct"],
+        "flags": flags, "score": score, "rsi14": ind["rsi14"], "rvol": ind["rvol"],
     }
 
 

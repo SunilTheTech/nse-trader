@@ -1,7 +1,6 @@
 """
 Paper trading simulator. Tracks a virtual cash balance, holdings, and trade
-history in a local SQLite file. No real orders are ever placed - this is for
-practicing strategies risk-free before committing real capital.
+history in a local SQLite file. No real orders are ever placed.
 """
 
 import sqlite3
@@ -20,12 +19,7 @@ def _conn():
 
 def init_db():
     conn = _conn()
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS settings (
-            key TEXT PRIMARY KEY,
-            value TEXT
-        )
-    """)
+    conn.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
     conn.execute("""
         CREATE TABLE IF NOT EXISTS holdings (
             symbol TEXT PRIMARY KEY,
@@ -44,10 +38,8 @@ def init_db():
             realized_pnl REAL
         )
     """)
-    cur = conn.execute("SELECT value FROM settings WHERE key='cash'")
-    if cur.fetchone() is None:
-        conn.execute("INSERT INTO settings (key, value) VALUES ('cash', ?)",
-                     (str(DEFAULT_STARTING_CASH),))
+    if conn.execute("SELECT value FROM settings WHERE key='cash'").fetchone() is None:
+        conn.execute("INSERT INTO settings (key, value) VALUES ('cash', ?)", (str(DEFAULT_STARTING_CASH),))
     conn.commit()
     conn.close()
 
@@ -72,9 +64,7 @@ def get_holdings() -> list[dict]:
 
 def get_trades(limit: int = 100) -> list[dict]:
     conn = _conn()
-    rows = conn.execute(
-        "SELECT * FROM trades ORDER BY timestamp DESC LIMIT ?", (limit,)
-    ).fetchall()
+    rows = conn.execute("SELECT * FROM trades ORDER BY timestamp DESC LIMIT ?", (limit,)).fetchall()
     conn.close()
     return [dict(r) for r in rows]
 
@@ -93,11 +83,9 @@ def buy(symbol: str, qty: int, price: float) -> dict:
     if existing:
         new_qty = existing["qty"] + qty
         new_avg = ((existing["qty"] * existing["avg_price"]) + cost) / new_qty
-        conn.execute("UPDATE holdings SET qty=?, avg_price=? WHERE symbol=?",
-                     (new_qty, new_avg, symbol))
+        conn.execute("UPDATE holdings SET qty=?, avg_price=? WHERE symbol=?", (new_qty, new_avg, symbol))
     else:
-        conn.execute("INSERT INTO holdings (symbol, qty, avg_price) VALUES (?, ?, ?)",
-                     (symbol, qty, price))
+        conn.execute("INSERT INTO holdings (symbol, qty, avg_price) VALUES (?, ?, ?)", (symbol, qty, price))
 
     _set_cash(conn, cash - cost)
     conn.execute(
@@ -149,9 +137,7 @@ def reset(starting_cash: float = DEFAULT_STARTING_CASH):
 
 def get_realized_pnl_total() -> float:
     conn = _conn()
-    row = conn.execute(
-        "SELECT COALESCE(SUM(realized_pnl), 0) as total FROM trades WHERE side='SELL'"
-    ).fetchone()
+    row = conn.execute("SELECT COALESCE(SUM(realized_pnl), 0) as total FROM trades WHERE side='SELL'").fetchone()
     conn.close()
     return round(float(row["total"]), 2)
 

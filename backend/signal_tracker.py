@@ -1,23 +1,23 @@
 """
 Tracks every signal the engine has ever fired (from backtests and/or live
 running) and, once resolved, whether price hit the target before the
-stop-loss. This is what powers the "how accurate was the prediction"
-dashboard - a transparent, auditable track record rather than a single
-trust-me accuracy number.
+stop-loss. Powers both the "how accurate was the prediction" dashboard and,
+via the features_json column, the adaptive weighting in learning.py.
 
 Honesty notes baked into how this is presented (see app.py + frontend):
 - Backtested results use historical data with simplifying assumptions (no
   slippage, no brokerage/STT/taxes, approximate relative-volume calculation)
-  and will run somewhat better than real trading would. This is disclosed
-  wherever accuracy numbers are shown.
+  and will run somewhat better than real trading would.
 - Small sample sizes are noisy. A stock with 3 signals and 3 wins is not
   "100% accurate" in any meaningful sense - the UI requires a minimum sample
-  before calling a stock "top performing."
+  before calling a stock "top performing," and learning.py requires its own
+  minimum before letting accumulated history change any behavior.
 """
 
 import sqlite3
 import time
 import os
+import json
 
 DB_PATH = os.path.join(os.path.dirname(__file__), "signal_log.db")
 MIN_SAMPLE_FOR_RANKING = 5
@@ -41,24 +41,30 @@ def init_db():
             target REAL NOT NULL,
             reward_risk_ratio REAL NOT NULL,
             source TEXT NOT NULL,             -- 'backtest' or 'live'
-            fired_at REAL NOT NULL,           -- unix timestamp signal fired
-            outcome TEXT,                     -- WIN / LOSS / EOD_FLAT / OPEN / NULL until resolved
+            fired_at REAL NOT NULL,
+            outcome TEXT,                     -- WIN / LOSS / EOD_FLAT / NULL until resolved
             outcome_price REAL,
             resolved_at REAL,
-            r_multiple REAL                   -- realized reward/risk multiple, negative for losses
+            r_multiple REAL,
+            features_json TEXT                -- which rule components confirmed this direction
         )
     """)
+    # Migration for DBs created before features_json existed.
+    cols = [r["name"] for r in conn.execute("PRAGMA table_info(signal_log)").fetchall()]
+    if "features_json" not in cols:
+        conn.execute("ALTER TABLE signal_log ADD COLUMN features_json TEXT")
     conn.commit()
     conn.close()
 
 
-def log_signal(symbol, side, entry, stop_loss, target, reward_risk_ratio, source, fired_at=None) -> int:
+def log_signal(symbol, side, entry, stop_loss, target, reward_risk_ratio, source, fired_at=None, features=None) -> int:
     conn = _conn()
     cur = conn.execute(
         """INSERT INTO signal_log
-           (symbol, side, entry, stop_loss, target, reward_risk_ratio, source, fired_at, outcome)
-           VALUES (?,?,?,?,?,?,?,?,NULL)""",
-        (symbol, side, entry, stop_loss, target, reward_risk_ratio, source, fired_at or time.time()),
+           (symbol, side, entry, stop_loss, target, reward_risk_ratio, source, fired_at, outcome, features_json)
+           VALUES (?,?,?,?,?,?,?,?,NULL,?)""",
+        (symbol, side, entry, stop_loss, target, reward_risk_ratio, source,
+         fired_at or time.time(), json.dumps(features or {})),
     )
     conn.commit()
     row_id = cur.lastrowid

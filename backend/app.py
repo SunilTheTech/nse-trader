@@ -1,7 +1,7 @@
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel
 import os
 import json
@@ -14,6 +14,10 @@ import simulator
 import signals as signal_engine
 import signal_tracker
 import backtest as backtest_engine
+import learning
+import holding_period
+import broker_kite
+import live_trading
 
 app = FastAPI(title="NSE Intraday Dashboard & Paper Simulator")
 
@@ -29,11 +33,6 @@ FRONTEND_DIR = os.path.join(os.path.dirname(__file__), "..", "frontend")
 
 # ---------- Watchlist / Dashboard ----------
 
-@app.get("/api/universe")
-def api_universe():
-    return {"symbols": data_fetch.get_universe()}
-
-
 def _build_stock_row(sym: str) -> dict:
     quote = data_fetch.get_quote(sym)
     if quote.get("error"):
@@ -47,16 +46,17 @@ def _build_stock_row(sym: str) -> dict:
         "entry": sig.get("entry"),
         "stopLoss": sig.get("stopLoss"),
         "target": sig.get("target"),
+        "features": sig.get("features"),
     }
+
+
+@app.get("/api/universe")
+def api_universe():
+    return {"symbols": data_fetch.get_universe()}
 
 
 @app.get("/api/watchlist")
 def api_watchlist(symbols: str | None = None):
-    """
-    Comma-separated symbols, e.g. /api/watchlist?symbols=RELIANCE,TCS
-    Defaults to the full Nifty 50 universe if not specified.
-    Includes a rule-based entry/exit signal per stock (see signals.py).
-    """
     sym_list = symbols.split(",") if symbols else data_fetch.get_universe()
     out = []
     for sym in sym_list:
@@ -105,6 +105,11 @@ def api_stock_signal(symbol: str):
     return signal_engine.evaluate_signal(symbol.upper())
 
 
+@app.get("/api/stock/{symbol}/holding-style")
+def api_stock_holding_style(symbol: str):
+    return holding_period.classify_holding_style(symbol.upper())
+
+
 # ---------- Screener ----------
 
 @app.get("/api/screener")
@@ -114,11 +119,6 @@ def api_screener(symbols: str | None = None):
 
 
 # ---------- Performance / accuracy tracking ----------
-# Everything here reflects the exact same rules as the live BUY/SELL/WAIT
-# signal (signals.evaluate_signal_core) - a backtest replays them against
-# recent historical bars, and live tracking scores real-time signals as
-# they resolve. See signal_tracker.py and backtest.py for the disclosed
-# simplifying assumptions (no costs/slippage modeled, small sample sizes).
 
 class BacktestRequest(BaseModel):
     symbols: list[str] | None = None
@@ -127,16 +127,16 @@ class BacktestRequest(BaseModel):
 @app.post("/api/performance/run-backtest")
 def api_run_backtest(req: BacktestRequest):
     """
-    Replays the signal engine over ~1 month of 5-minute historical bars.
-    Can take a minute or two for the full Nifty 50 (one yfinance call per
-    symbol) - pass a smaller `symbols` list to test faster.
+    Replays the signal engine over ~2 months of 5-minute historical bars,
+    then automatically retrains the adaptive weights (learning.py) against
+    the freshly-rebuilt track record. Can take a few minutes for the full
+    Nifty 50 - pass a smaller `symbols` list to test faster.
     """
     return backtest_engine.run_backtest(req.symbols)
 
 
 @app.get("/api/performance/summary")
 def api_performance_summary(source: str | None = None):
-    """source: 'backtest', 'live', or omit for combined."""
     return signal_tracker.get_summary(source)
 
 
@@ -148,6 +148,168 @@ def api_performance_top_stocks(source: str | None = None, limit: int = 10):
 @app.get("/api/performance/log")
 def api_performance_log(source: str | None = None, limit: int = 50):
     return {"log": signal_tracker.get_recent_log(limit, source)}
+
+
+# ---------- Adaptive learning (rule-weight tuning) ----------
+
+@app.get("/api/learning/weights")
+def api_learning_weights():
+    return learning.get_weights_meta()
+
+
+@app.post("/api/learning/retrain")
+def api_learning_retrain():
+    """Manually recompute weights from the current track record. Also runs
+    automatically at the end of every backtest - this lets you trigger it
+    independently, e.g. after live trading accumulates more resolved signals."""
+    return learning.recompute_weights()
+
+
+# ---------- Live Trading (real money, human-approved) ----------
+# IMPORTANT: nothing in this section ever places an order automatically. A
+# BUY/SELL signal only ever creates a PENDING approval row - an actual order
+# is placed only when a human calls /api/live/approve for that specific row.
+
+class KiteCredentials(BaseModel):
+    apiKey: str
+    apiSecret: str
+
+
+class ApproveOrderBody(BaseModel):
+    pendingId: int
+    orderType: str = "MARKET"
+    limitPrice: float | None = None
+
+
+class RiskSettings(BaseModel):
+    maxCapitalPerTrade: float
+    dailyLossLimit: float
+
+
+@app.post("/api/broker/credentials")
+def api_set_broker_credentials(body: KiteCredentials):
+    try:
+        broker_kite.broker.set_credentials(body.apiKey, body.apiSecret)
+        return {"status": "ok", "loginUrl": broker_kite.broker.login_url()}
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/broker/login-url")
+def api_broker_login_url():
+    try:
+        return {"loginUrl": broker_kite.broker.login_url()}
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/broker/callback")
+def api_broker_callback(request_token: str):
+    try:
+        broker_kite.broker.generate_session(request_token)
+    except Exception as e:
+        raise HTTPException(400, f"Login failed: {e}")
+    return RedirectResponse(url="/#live")
+
+
+@app.get("/api/broker/status")
+def api_broker_status():
+    return {
+        "hasCredentials": broker_kite.broker.has_credentials(),
+        "connected": broker_kite.broker.is_connected(),
+    }
+
+
+@app.get("/api/broker/positions")
+def api_broker_positions():
+    try:
+        return broker_kite.broker.get_positions()
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/broker/margins")
+def api_broker_margins():
+    try:
+        return broker_kite.broker.get_margins()
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/live/pending")
+def api_live_pending():
+    return {"pending": live_trading.get_pending(), "halted": live_trading.is_trading_halted()}
+
+
+@app.post("/api/live/approve")
+def api_live_approve(body: ApproveOrderBody):
+    if live_trading.is_trading_halted():
+        raise HTTPException(423, "Trading halted for today (daily loss limit reached). Resume manually to override.")
+    pending = live_trading.get_pending_by_id(body.pendingId)
+    if not pending or pending["status"] != "PENDING":
+        raise HTTPException(404, "Pending order not found or already actioned")
+    try:
+        order_id = broker_kite.broker.place_order(
+            pending["symbol"], pending["side"], pending["qty"],
+            order_type=body.orderType, price=body.limitPrice,
+        )
+        live_trading.record_live_order(pending["id"], pending["symbol"], pending["side"], pending["qty"], order_id, "PLACED")
+        live_trading.set_pending_status(pending["id"], "APPROVED")
+        return {"status": "placed", "brokerOrderId": order_id}
+    except Exception as e:
+        live_trading.set_pending_status(pending["id"], "FAILED")
+        raise HTTPException(400, f"Order placement failed: {e}")
+
+
+@app.post("/api/live/reject/{pending_id}")
+def api_live_reject(pending_id: int):
+    live_trading.set_pending_status(pending_id, "REJECTED")
+    return {"status": "rejected"}
+
+
+@app.get("/api/live/orders")
+def api_live_orders():
+    return {"orders": live_trading.get_live_orders()}
+
+
+@app.get("/api/live/risk-settings")
+def api_get_risk_settings():
+    return {
+        "maxCapitalPerTrade": float(live_trading.get_setting("max_capital_per_trade", "1000")),
+        "dailyLossLimit": float(live_trading.get_setting("daily_loss_limit", "300")),
+        "halted": live_trading.is_trading_halted(),
+    }
+
+
+@app.post("/api/live/risk-settings")
+def api_set_risk_settings(body: RiskSettings):
+    live_trading.set_setting("max_capital_per_trade", body.maxCapitalPerTrade)
+    live_trading.set_setting("daily_loss_limit", body.dailyLossLimit)
+    return {"status": "ok"}
+
+
+@app.post("/api/live/resume-trading")
+def api_resume_trading():
+    live_trading.resume_trading()
+    return {"status": "resumed"}
+
+
+@app.post("/api/live/panic-square-off")
+def api_panic_square_off():
+    try:
+        positions = broker_kite.broker.get_positions()
+        net = positions.get("net", [])
+        results = []
+        for p in net:
+            qty = p.get("quantity", 0)
+            if qty == 0:
+                continue
+            side = "SELL" if qty > 0 else "BUY"
+            order_id = broker_kite.broker.place_order(p["tradingsymbol"], side, abs(qty))
+            results.append({"symbol": p["tradingsymbol"], "qty": abs(qty), "side": side, "brokerOrderId": order_id})
+        return {"squaredOff": results}
+    except Exception as e:
+        raise HTTPException(400, str(e))
 
 
 # ---------- Paper Trading Simulator ----------
@@ -173,11 +335,7 @@ def api_get_portfolio():
         unrealized = (ltp - h["avg_price"]) * h["qty"] if ltp else None
         if unrealized is not None:
             unrealized_total += unrealized
-        enriched.append({
-            **h,
-            "ltp": ltp,
-            "unrealizedPnl": round(unrealized, 2) if unrealized is not None else None,
-        })
+        enriched.append({**h, "ltp": ltp, "unrealizedPnl": round(unrealized, 2) if unrealized is not None else None})
     return {
         "cash": round(simulator.get_cash(), 2),
         "holdings": enriched,
@@ -214,12 +372,6 @@ def api_reset(req: ResetRequest):
 
 
 # ---------- Live push (WebSocket) ----------
-# yfinance's free data is itself delayed ~15 min, so "real-time" here means
-# "pushed to your browser the moment our cache refreshes" rather than
-# tick-by-tick live market data. Broker websocket feeds (Kite/Upstox) are the
-# only way to get true tick-level real-time data and require a paid/verified
-# API key - out of scope for this local tool, but this loop is where you'd
-# swap the source in later.
 
 connected_clients: set[WebSocket] = set()
 BROADCAST_INTERVAL_SECONDS = 12
@@ -227,8 +379,6 @@ _last_live_signal_state: dict[str, str] = {}
 
 
 def _log_new_live_signals(snapshot: list[dict]):
-    """Whenever a stock's signal transitions into a fresh BUY/SELL, log it
-    to the same track record the backtest writes to (source='live')."""
     for row in snapshot:
         sym = row.get("symbol")
         sig = row.get("signal")
@@ -238,13 +388,26 @@ def _log_new_live_signals(snapshot: list[dict]):
         if sig in ("BUY", "SELL") and sig != prev:
             signal_tracker.log_signal(
                 sym, sig, row["entry"], row["stopLoss"], row["target"],
-                signal_engine.REWARD_RISK_RATIO, "live",
+                signal_engine.REWARD_RISK_RATIO, "live", features=row.get("features"),
             )
+            if broker_kite.broker.is_connected() and not live_trading.is_trading_halted():
+                live_trading.queue_pending(sym, sig, row["entry"], row["stopLoss"], row["target"])
         _last_live_signal_state[sym] = sig
 
 
+def _check_daily_loss_limit():
+    if not broker_kite.broker.is_connected():
+        return
+    try:
+        positions = broker_kite.broker.get_positions()
+        net = positions.get("net", [])
+        pnl_today = sum(p.get("pnl", 0) for p in net)
+        live_trading.check_daily_loss_and_maybe_halt(pnl_today)
+    except Exception:
+        pass
+
+
 def _resolve_live_signals():
-    """Check every still-open live signal against fresh bars since it fired."""
     for s in signal_tracker.get_open_live_signals():
         try:
             intraday = data_fetch.get_intraday(s["symbol"])
@@ -284,6 +447,7 @@ async def broadcast_loop():
                 loop = asyncio.get_event_loop()
                 await loop.run_in_executor(None, _log_new_live_signals, snapshot)
                 await loop.run_in_executor(None, _resolve_live_signals)
+                await loop.run_in_executor(None, _check_daily_loss_limit)
                 message = json.dumps({"type": "watchlist", "stocks": snapshot})
                 dead = []
                 for ws in list(connected_clients):
@@ -309,7 +473,6 @@ async def ws_watchlist(websocket: WebSocket):
     connected_clients.add(websocket)
     try:
         while True:
-            # We don't need anything from the client; just keep the socket open.
             await websocket.receive_text()
     except WebSocketDisconnect:
         connected_clients.discard(websocket)

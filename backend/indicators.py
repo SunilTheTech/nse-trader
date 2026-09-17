@@ -1,7 +1,6 @@
 """Technical indicator calculations - plain pandas/numpy, no black boxes."""
 
 import pandas as pd
-import numpy as np
 
 
 def rsi(series: pd.Series, period: int = 14) -> float | None:
@@ -64,7 +63,7 @@ def relative_volume(volume_so_far: float, avg_volume: float | None) -> float | N
 
 
 def compute_indicator_bundle(intraday_df: pd.DataFrame, quote: dict) -> dict:
-    """Bundle indicators for a single stock, used by both dashboard and screener."""
+    """Bundle indicators for a single stock, used by dashboard, screener, and signals."""
     close = intraday_df["Close"] if not intraday_df.empty else pd.Series(dtype=float)
     return {
         "rsi14": rsi(close, 14),

@@ -2,15 +2,18 @@
 Backtest engine - replays the exact same signal engine used live
 (signals.evaluate_signal_core) bar-by-bar over recent historical intraday
 data, and records whether each signal would have hit its target before its
-stop-loss. This is what "how accurate was the prediction" is built on.
+stop-loss. This is what "how accurate was the prediction" is built on, and
+also what feeds learning.py's adaptive weighting - every logged signal
+carries which rule components confirmed it.
 
 Disclosed limitations (surfaced in the UI, not just here):
 - No slippage, brokerage, STT, or other trading costs are modeled - real
   results will run worse than this.
-- Uses 5-minute bars over roughly the trailing month (yfinance's free-tier
-  intraday history window for this granularity). That's a genuinely small
-  sample - treat any single stock's numbers as anecdotal, not statistically
-  meaningful, until it clears signal_tracker.MIN_SAMPLE_FOR_RANKING.
+- Uses 5-minute bars over roughly the trailing 2 months (60 days - yfinance's
+  documented ceiling for free intraday data at this granularity). That's
+  still a genuinely small sample - treat any single stock's numbers as
+  anecdotal, not statistically meaningful, until it clears
+  signal_tracker.MIN_SAMPLE_FOR_RANKING.
 - Relative volume is approximated from the trailing 5 trading days' total
   volume, matching the live tool's own definition exactly, so backtested
   accuracy reflects the same rule that runs live rather than a nicer one.
@@ -25,9 +28,10 @@ from data_fetch import get_universe, to_ticker
 from indicators import rsi, ema, vwap as vwap_fn, atr as atr_fn
 from signals import evaluate_signal_core
 import signal_tracker
+import learning
 
 BACKTEST_INTERVAL = "5m"
-BACKTEST_PERIOD = "1mo"   # yfinance allows 5m bars for ~60 days; 1mo keeps this fast
+BACKTEST_PERIOD = "60d"   # yfinance's documented ceiling for 5-minute bars is ~2 months
 WARMUP_BARS = 21           # EMA21 needs this many bars before it's meaningful
 
 
@@ -112,6 +116,7 @@ def run_backtest_for_symbol(symbol: str) -> int:
                 sig_id = signal_tracker.log_signal(
                     symbol, sig, entry, stop_loss, target,
                     result["rewardRiskRatio"], "backtest", fired_at,
+                    features=result.get("features"),
                 )
                 signal_tracker.resolve_signal(sig_id, outcome[0], outcome[1], outcome[2])
                 logged += 1
@@ -133,4 +138,14 @@ def run_backtest(symbols: list[str] | None = None) -> dict:
             total_logged += n
         except Exception as e:
             per_symbol[sym] = f"error: {type(e).__name__}"
-    return {"totalSignalsLogged": total_logged, "perSymbol": per_symbol}
+
+    # Refresh the learned weights against the freshly-rebuilt track record.
+    # Safe even with a tiny/zero sample - recompute_weights() no-ops until
+    # its own minimum sample size is met.
+    learning_result = learning.recompute_weights()
+
+    return {
+        "totalSignalsLogged": total_logged,
+        "perSymbol": per_symbol,
+        "learningUpdate": learning_result,
+    }

@@ -54,8 +54,10 @@ body {
 }
 .dot.open { background: var(--gain); box-shadow: 0 0 8px var(--gain); }
 .dot.closed { background: var(--loss); }
+#live-dot.connected { background: var(--gain); box-shadow: 0 0 8px var(--gain); }
+#live-dot.disconnected { background: var(--loss); }
 
-/* ---------- Ticker tape (signature element) ---------- */
+/* ---------- Ticker tape ---------- */
 .ticker-tape {
   border-bottom: 1px solid var(--border);
   background: var(--surface);
@@ -93,11 +95,7 @@ body {
 }
 
 /* ---------- Tabs ---------- */
-.tabs {
-  display: flex;
-  gap: 4px;
-  padding: 16px 24px 0;
-}
+.tabs { display: flex; gap: 4px; padding: 16px 24px 0; }
 .tab-btn {
   background: none;
   border: 1px solid var(--border);
@@ -109,28 +107,18 @@ body {
   cursor: pointer;
   border-radius: 6px 6px 0 0;
 }
-.tab-btn.active {
-  color: var(--text);
-  background: var(--surface);
-  border-color: var(--border);
-}
+.tab-btn.active { color: var(--text); background: var(--surface); border-color: var(--border); }
 .tab-btn:hover:not(.active) { color: var(--text); }
+.live-tab-btn { color: var(--loss); }
+.live-tab-btn.active { color: var(--loss); border-color: var(--loss); }
 
 main { padding: 0 24px 40px; }
-
 .tab-panel { display: none; }
 .tab-panel.active { display: block; }
 
 /* ---------- Cards / layout ---------- */
-.panel-grid {
-  display: grid;
-  grid-template-columns: 1.2fr 1fr;
-  gap: 20px;
-  margin-top: 20px;
-}
-@media (max-width: 980px) {
-  .panel-grid { grid-template-columns: 1fr; }
-}
+.panel-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 20px; margin-top: 20px; }
+@media (max-width: 980px) { .panel-grid { grid-template-columns: 1fr; } }
 
 .card {
   background: var(--surface);
@@ -140,50 +128,23 @@ main { padding: 0 24px 40px; }
   margin-top: 20px;
 }
 .panel-grid .card { margin-top: 0; }
-
-.card-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 14px;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-.card-head h2 {
-  font-family: var(--font-display);
-  font-size: 17px;
-  font-weight: 600;
-  margin: 0;
-}
+.card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 10px; }
+.card-head h2 { font-family: var(--font-display); font-size: 17px; font-weight: 600; margin: 0; }
 .muted { color: var(--text-muted); font-weight: 400; font-size: 14px; }
 .hint { color: var(--text-muted); font-size: 13px; margin: -6px 0 14px; }
-.subhead {
-  font-family: var(--font-display);
-  font-size: 15px;
-  margin: 22px 0 10px;
-}
+.subhead { font-family: var(--font-display); font-size: 15px; margin: 22px 0 10px; }
 
 .btn-ghost {
-  background: none;
-  border: 1px solid var(--border);
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  padding: 7px 12px;
-  border-radius: 6px;
-  cursor: pointer;
+  background: none; border: 1px solid var(--border); color: var(--text);
+  font-family: var(--font-mono); font-size: 12px; padding: 7px 12px;
+  border-radius: 6px; cursor: pointer;
 }
 .btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
 .btn-ghost.danger:hover { border-color: var(--loss); color: var(--loss); }
 
 .chip {
-  background: none;
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-  font-size: 12px;
-  padding: 5px 10px;
-  border-radius: 20px;
-  cursor: pointer;
+  background: none; border: 1px solid var(--border); color: var(--text-muted);
+  font-size: 12px; padding: 5px 10px; border-radius: 20px; cursor: pointer;
 }
 .chip.active { background: var(--surface-raised); color: var(--text); border-color: var(--accent); }
 
@@ -192,22 +153,12 @@ main { padding: 0 24px 40px; }
 .table-scroll.small { max-height: 260px; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 thead th {
-  text-align: left;
-  color: var(--text-muted);
-  font-weight: 500;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--border);
+  text-align: left; color: var(--text-muted); font-weight: 500;
+  font-family: var(--font-mono); font-size: 11px; text-transform: uppercase;
+  letter-spacing: 0.04em; padding: 8px 10px; border-bottom: 1px solid var(--border);
   position: sticky; top: 0; background: var(--surface);
 }
-tbody td {
-  padding: 9px 10px;
-  border-bottom: 1px solid #1a2333;
-  font-family: var(--font-mono);
-}
+tbody td { padding: 9px 10px; border-bottom: 1px solid #1a2333; font-family: var(--font-mono); }
 tbody tr:hover { background: var(--surface-raised); cursor: pointer; }
 tbody tr.selected-row { background: rgba(232, 163, 61, 0.08); border-left: 2px solid var(--accent); }
 .loading-row { color: var(--text-muted); font-family: var(--font-body); cursor: default; }
@@ -217,60 +168,31 @@ tbody tr.selected-row { background: rgba(232, 163, 61, 0.08); border-left: 2px s
 .down { color: var(--loss); }
 
 .flag-badge {
-  display: inline-block;
-  font-size: 11px;
-  padding: 2px 8px;
-  border-radius: 20px;
-  background: var(--surface-raised);
-  border: 1px solid var(--border);
-  margin: 2px 4px 2px 0;
-  font-family: var(--font-mono);
+  display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 20px;
+  background: var(--surface-raised); border: 1px solid var(--border);
+  margin: 2px 4px 2px 0; font-family: var(--font-mono);
 }
 
 /* ---------- Simulator ---------- */
-.pnl-strip {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 12px;
-  margin-bottom: 18px;
-}
+.pnl-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 18px; }
 .pnl-box {
-  background: var(--surface-raised);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  background: var(--surface-raised); border: 1px solid var(--border); border-radius: 8px;
+  padding: 12px; display: flex; flex-direction: column; gap: 4px;
 }
 .pnl-box.highlight { border-color: var(--accent); }
 .pnl-box .label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .pnl-box .value { font-family: var(--font-mono); font-size: 18px; font-weight: 600; }
 
 .trade-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
-.trade-form label {
-  display: flex; flex-direction: column; gap: 6px;
-  font-size: 12px; color: var(--text-muted);
-  flex: 1; min-width: 110px;
-}
+.trade-form label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--text-muted); flex: 1; min-width: 110px; }
 .trade-form input, .trade-form select {
-  background: var(--surface-raised);
-  border: 1px solid var(--border);
-  color: var(--text);
-  padding: 9px 10px;
-  border-radius: 6px;
-  font-family: var(--font-mono);
-  font-size: 13px;
+  background: var(--surface-raised); border: 1px solid var(--border); color: var(--text);
+  padding: 9px 10px; border-radius: 6px; font-family: var(--font-mono); font-size: 13px;
 }
 .trade-actions { display: flex; gap: 8px; }
 .btn-buy, .btn-sell {
-  padding: 9px 18px;
-  border-radius: 6px;
-  border: none;
-  font-family: var(--font-mono);
-  font-weight: 600;
-  cursor: pointer;
-  font-size: 13px;
+  padding: 9px 18px; border-radius: 6px; border: none; font-family: var(--font-mono);
+  font-weight: 600; cursor: pointer; font-size: 13px;
 }
 .btn-buy { background: var(--gain); color: #04150D; }
 .btn-sell { background: var(--loss); color: #200404; }
@@ -279,21 +201,13 @@ tbody tr.selected-row { background: rgba(232, 163, 61, 0.08); border-left: 2px s
 .form-msg.error { color: var(--loss); }
 .form-msg.success { color: var(--gain); }
 
-.stat-row {
-  display: flex; gap: 18px; margin-top: 14px; flex-wrap: wrap;
-  font-family: var(--font-mono); font-size: 12px; color: var(--text-muted);
-}
+.stat-row { display: flex; gap: 18px; margin-top: 14px; flex-wrap: wrap; font-family: var(--font-mono); font-size: 12px; color: var(--text-muted); }
 .stat-row b { color: var(--text); }
 
 /* ---------- Signal badges ---------- */
 .signal-badge {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  padding: 3px 10px;
-  border-radius: 20px;
-  letter-spacing: 0.04em;
-  display: inline-block;
+  font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+  padding: 3px 10px; border-radius: 20px; letter-spacing: 0.04em; display: inline-block;
 }
 .signal-badge.buy { background: rgba(36, 214, 144, 0.15); color: var(--gain); border: 1px solid var(--gain); }
 .signal-badge.sell { background: rgba(255, 93, 93, 0.15); color: var(--loss); border: 1px solid var(--loss); }
@@ -301,47 +215,39 @@ tbody tr.selected-row { background: rgba(232, 163, 61, 0.08); border-left: 2px s
   background: var(--surface-raised); color: var(--text-muted); border: 1px solid var(--border);
 }
 
+.holding-badge {
+  font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+  padding: 3px 10px; border-radius: 20px; letter-spacing: 0.03em;
+  background: var(--surface-raised); border: 1px solid var(--accent); color: var(--accent);
+}
+.holding-reasons {
+  margin-top: 8px; font-size: 12px; color: var(--text-muted);
+  display: flex; flex-direction: column; gap: 3px;
+}
+
 /* ---------- Trade plan panel ---------- */
-.trade-plan {
-  margin-top: 18px;
-  border-top: 1px solid var(--border);
-  padding-top: 16px;
-}
-.trade-plan-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; font-size: 12px; }
-.trade-plan-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 10px;
-  margin-bottom: 10px;
-}
-.trade-plan-grid .plan-stat {
-  background: var(--surface-raised);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 10px;
-}
+.trade-plan { margin-top: 18px; border-top: 1px solid var(--border); padding-top: 16px; }
+.trade-plan-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; font-size: 12px; flex-wrap: wrap; }
+.trade-plan-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 10px; }
+.trade-plan-grid .plan-stat { background: var(--surface-raised); border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
 .plan-stat .label { display: block; font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 4px; }
 .plan-stat .value { font-family: var(--font-mono); font-size: 15px; font-weight: 600; }
-.plan-reasons {
-  margin: 0; padding-left: 18px;
-  font-size: 12px; color: var(--text-muted);
-  display: flex; flex-direction: column; gap: 4px;
-}
+.plan-reasons { margin: 0; padding-left: 18px; font-size: 12px; color: var(--text-muted); display: flex; flex-direction: column; gap: 4px; }
 
-/* live pulse dot reuse */
-#live-dot.connected { background: var(--gain); box-shadow: 0 0 8px var(--gain); }
-#live-dot.disconnected { background: var(--loss); }
-
-/* ---------- Performance tab ---------- */
+/* ---------- Performance / learning tab ---------- */
 .outcome-badge {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  padding: 3px 9px;
-  border-radius: 20px;
-  letter-spacing: 0.03em;
+  font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+  padding: 3px 9px; border-radius: 20px; letter-spacing: 0.03em;
 }
 .outcome-badge.win { background: rgba(36, 214, 144, 0.15); color: var(--gain); border: 1px solid var(--gain); }
 .outcome-badge.loss { background: rgba(255, 93, 93, 0.15); color: var(--loss); border: 1px solid var(--loss); }
 .outcome-badge.eod_flat { background: var(--surface-raised); color: var(--text-muted); border: 1px solid var(--border); }
 .outcome-badge.open { background: rgba(232, 163, 61, 0.12); color: var(--accent); border: 1px solid var(--accent); }
+
+/* ---------- Live trading tab ---------- */
+.live-warning-card { border-color: var(--loss); background: rgba(255, 93, 93, 0.06); }
+.halted-banner {
+  margin-top: 14px; padding: 12px; border: 1px solid var(--loss); background: rgba(255, 93, 93, 0.1);
+  border-radius: 8px; display: flex; justify-content: space-between; align-items: center;
+  font-size: 13px; color: var(--loss); font-family: var(--font-mono);
+}

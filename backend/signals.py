@@ -1,10 +1,16 @@
 """
 Entry/exit signal engine for intraday setups.
 
-IMPORTANT — what this is and isn't:
+IMPORTANT - what this is and isn't:
 - This is a transparent, rule-based technical signal (EMA trend + VWAP filter
   + RSI band + volume confirmation), not a predictive model and not a
   guarantee. Markets can and do move against every rule-based system.
+- The relative weight given to each of the three directional components
+  (trend / VWAP position / RSI band) is loaded from learning.py, which
+  derives it from your own accumulated track record. See learning.py's
+  docstring for exactly how, and its guardrails against overfitting a small
+  sample. Until enough history exists, weights default to 1.0 each -
+  identical to the original fixed rule.
 - Every suggested entry always comes with a stop-loss. If you can't accept
   the loss at the stop-loss level, the position is too large - reduce size,
   don't skip the stop.
@@ -14,10 +20,12 @@ IMPORTANT — what this is and isn't:
 
 from data_fetch import get_quote, get_intraday
 from indicators import compute_indicator_bundle
+import learning
 
 REWARD_RISK_RATIO = 1.5
 MIN_STOP_PCT = 0.003   # never risk less than 0.3% (accounts for noise/slippage)
 MAX_STOP_PCT = 0.015   # never risk more than 1.5% on a single suggested trade
+SCORE_THRESHOLD = 2.0  # same bar as the original "at least 2 of 3 agree" rule
 
 
 def _stop_distance(entry: float, atr14: float | None) -> float:
@@ -34,42 +42,58 @@ def _stop_distance(entry: float, atr14: float | None) -> float:
 def evaluate_signal_core(ltp: float, ema9, ema21, rsi14, vwap, rvol, atr14) -> dict:
     """
     Pure decision logic - no network calls, no symbol lookup. Takes already
-    -computed indicator values and returns a signal dict. Used by both the
-    live evaluate_signal() below and the backtest engine, so the exact same
-    rules are what get tracked for accuracy - no drift between "what we show
-    live" and "what we backtested".
+    -computed indicator values and returns a signal dict, including which
+    components "confirmed" the direction taken (the `features` field), used
+    both to log the signal for accuracy tracking and to let learning.py
+    later evaluate which components are actually pulling their weight.
     """
     if ema9 is None or ema21 is None or rsi14 is None or vwap is None:
-        return {"signal": "INSUFFICIENT_DATA", "ltp": ltp, "reasons": []}
+        return {"signal": "INSUFFICIENT_DATA", "ltp": ltp, "reasons": [], "features": {}}
 
+    weights = learning.load_weights()
     reasons = []
-    bullish = 0
-    bearish = 0
+    directions = {}  # +1 bullish, -1 bearish, 0 neutral, per component
+    bullish_score = 0.0
+    bearish_score = 0.0
 
     if ema9 > ema21:
-        bullish += 1
+        bullish_score += weights["ema_trend"]
+        directions["ema_trend"] = 1
         reasons.append("EMA9 above EMA21 (short-term uptrend)")
     elif ema9 < ema21:
-        bearish += 1
+        bearish_score += weights["ema_trend"]
+        directions["ema_trend"] = -1
         reasons.append("EMA9 below EMA21 (short-term downtrend)")
+    else:
+        directions["ema_trend"] = 0
 
     if ltp > vwap:
-        bullish += 1
+        bullish_score += weights["vwap_position"]
+        directions["vwap_position"] = 1
         reasons.append("Price above VWAP")
     elif ltp < vwap:
-        bearish += 1
+        bearish_score += weights["vwap_position"]
+        directions["vwap_position"] = -1
         reasons.append("Price below VWAP")
+    else:
+        directions["vwap_position"] = 0
 
     if 45 <= rsi14 <= 70:
-        bullish += 1
+        bullish_score += weights["rsi_band"]
+        directions["rsi_band"] = 1
         reasons.append(f"RSI {rsi14} in bullish momentum band")
     elif 30 <= rsi14 <= 55:
-        bearish += 1
+        bearish_score += weights["rsi_band"]
+        directions["rsi_band"] = -1
         reasons.append(f"RSI {rsi14} in bearish momentum band")
     elif rsi14 > 70:
+        directions["rsi_band"] = 0
         reasons.append(f"RSI {rsi14} overbought — late to chase a long")
     elif rsi14 < 30:
+        directions["rsi_band"] = 0
         reasons.append(f"RSI {rsi14} oversold — late to chase a short")
+    else:
+        directions["rsi_band"] = 0
 
     rvol = rvol or 0
     volume_confirmed = rvol >= 1.1
@@ -80,7 +104,10 @@ def evaluate_signal_core(ltp: float, ema9, ema21, rsi14, vwap, rvol, atr14) -> d
 
     stop_dist = _stop_distance(ltp, atr14)
 
-    if bullish >= 2 and bearish == 0 and volume_confirmed:
+    def _confirming_features(target_dir: int) -> dict:
+        return {k: int(v == target_dir) for k, v in directions.items()}
+
+    if bullish_score >= SCORE_THRESHOLD and bearish_score == 0 and volume_confirmed:
         entry = ltp
         stop_loss = round(entry - stop_dist, 2)
         target = round(entry + stop_dist * REWARD_RISK_RATIO, 2)
@@ -90,8 +117,10 @@ def evaluate_signal_core(ltp: float, ema9, ema21, rsi14, vwap, rvol, atr14) -> d
             "riskPerShare": round(stop_dist, 2),
             "rewardRiskRatio": REWARD_RISK_RATIO,
             "reasons": reasons,
+            "features": _confirming_features(1),
+            "weightsUsed": weights,
         }
-    elif bearish >= 2 and bullish == 0 and volume_confirmed:
+    elif bearish_score >= SCORE_THRESHOLD and bullish_score == 0 and volume_confirmed:
         entry = ltp
         stop_loss = round(entry + stop_dist, 2)
         target = round(entry - stop_dist * REWARD_RISK_RATIO, 2)
@@ -101,12 +130,15 @@ def evaluate_signal_core(ltp: float, ema9, ema21, rsi14, vwap, rvol, atr14) -> d
             "riskPerShare": round(stop_dist, 2),
             "rewardRiskRatio": REWARD_RISK_RATIO,
             "reasons": reasons,
+            "features": _confirming_features(-1),
+            "weightsUsed": weights,
             "note": "SELL here means a short-sell / exit-existing-long setup. Confirm your broker/segment allows intraday short-selling before acting.",
         }
     else:
         return {
             "signal": "WAIT", "ltp": ltp,
             "reasons": reasons,
+            "features": {},
             "note": "Signals disagree or volume doesn't confirm - no clean setup right now.",
         }
 
